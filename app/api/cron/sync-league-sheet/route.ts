@@ -5,12 +5,13 @@
  * Schedule in vercel.json is daily at 06:15 UTC so a Hobby project can deploy it.
  */
 
-import { revalidatePath } from "next/cache"
+import { revalidatePath, revalidateTag } from "next/cache"
 import { NextResponse } from "next/server"
 import { requireLeagueAdmin } from "@/lib/admin-api-auth"
 import { authorizeSheetSync } from "@/lib/sheet-sync/auth"
 import { applySheetSync, planSheetSync } from "@/lib/sheet-sync/execute"
 import { loadSheetBundleFromGoogle } from "@/lib/sheet-sync/read"
+import { PUBLIC_LEAGUE_CACHE_TAG } from "@/lib/public-league-cache"
 import { createServiceRoleClient } from "@/lib/supabase/service"
 
 export const revalidate = 0
@@ -224,7 +225,8 @@ export async function GET(request: Request) {
       finished_at: new Date().toISOString(),
     })
     if (applied.status === "applied") {
-      for (const path of ["/standings", "/mvp", "/teams", "/playoffs", "/schedule"]) revalidatePath(path)
+      for (const path of ["/standings", "/mvp", "/teams", "/playoffs", "/schedule", "/matches"]) revalidatePath(path)
+      revalidateTag(PUBLIC_LEAGUE_CACHE_TAG, "max")
     }
     return NextResponse.json({ success: plan.status !== "failed", status: plan.status, counts: plan.counts, reason: plan.reason })
   } catch (error) {

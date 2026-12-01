@@ -1,5 +1,5 @@
-import { createClient } from "@/lib/supabase/server"
-import { listStandingsSeasons, pickStandingsSeason } from "@/lib/standings-season"
+import { listCachedStandingsSeasons, loadCachedPlayoffs, PUBLIC_LEAGUE_REVALIDATE_SECONDS } from "@/lib/public-league-cache"
+import { pickStandingsSeason } from "@/lib/standings-season"
 import { SeasonSwitcher } from "@/components/league/season-switcher"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -73,44 +73,22 @@ function toPlayoffMatch(value: unknown): PlayoffMatch | null {
   }
 }
 
+export const revalidate = PUBLIC_LEAGUE_REVALIDATE_SECONDS
+
 export default async function PlayoffsPage({
   searchParams,
 }: {
   searchParams: Promise<{ season?: string }>
 }) {
   const { season: requestedSeason } = await searchParams
-  const supabase = await createClient()
-
-  const seasons = await listStandingsSeasons(supabase).catch((error: unknown) => {
+  const seasons = await listCachedStandingsSeasons().catch((error: unknown) => {
     console.error("[playoffs] season list error:", error)
     return []
   })
   const season = pickStandingsSeason(seasons, requestedSeason)
-
-  const { data: playoffMatches } = season
-    ? await supabase
-        .from("matches")
-        .select(
-          `
-      *,
-      team1:team1_id(name),
-      team2:team2_id(name),
-      winner:winner_id(name)
-    `
-        )
-        .eq("is_playoff", true)
-        .eq("season_id", season.id)
-        .order("playoff_round")
-    : { data: [] }
-
-  const { data: seedRows } = season
-    ? await supabase
-        .from("playoff_seeds")
-        .select("round1_bye")
-        .eq("season_id", season.id)
-    : { data: [] }
-
-  const hasRound1Byes = (seedRows ?? []).some((s) => s.round1_bye)
+  const loaded = season ? await loadCachedPlayoffs(season.id) : { matches: [], hasRound1Byes: false }
+  const playoffMatches = loaded.matches
+  const hasRound1Byes = loaded.hasRound1Byes
   const activeRoundKeys = roundsUsedInBracket(hasRound1Byes)
 
   const rounds: Record<PlayoffRoundKey, PlayoffMatch[]> = {

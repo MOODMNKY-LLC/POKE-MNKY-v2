@@ -6,7 +6,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$|api/|auth/callback).*)",
-  ],
+  // Public pages, API routes, and the OAuth callback never start this function.
+  matcher: ["/admin", "/admin/:path*", "/dashboard", "/dashboard/:path*"],
 }

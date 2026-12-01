@@ -1,11 +1,11 @@
-import { createClient } from "@/lib/supabase/server"
-import { listStandingsSeasons, pickStandingsSeason } from "@/lib/standings-season"
+import { listCachedStandingsSeasons, PUBLIC_LEAGUE_REVALIDATE_SECONDS } from "@/lib/public-league-cache"
+import { pickStandingsSeason } from "@/lib/standings-season"
 import { SeasonSwitcher } from "@/components/league/season-switcher"
 import { MatchesBrowser } from "@/components/league/matches-browser"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
 
-export const dynamic = "force-dynamic"
+export const revalidate = PUBLIC_LEAGUE_REVALIDATE_SECONDS
 
 export default async function MatchesPage({
   searchParams,
@@ -13,8 +13,7 @@ export default async function MatchesPage({
   searchParams: Promise<{ season?: string }>
 }) {
   const { season: requestedSeason } = await searchParams
-  const supabase = await createClient()
-  const seasons = await listStandingsSeasons(supabase).catch((error: unknown) => {
+  const seasons = await listCachedStandingsSeasons().catch((error: unknown) => {
     console.error("[matches] season list error:", error)
     return []
   })

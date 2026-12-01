@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server"
+import { listCachedStandingsSeasons, loadCachedStandings, PUBLIC_LEAGUE_REVALIDATE_SECONDS } from "@/lib/public-league-cache"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Progress } from "@/components/ui/progress"
@@ -10,7 +10,7 @@ import { StandingsTeamTable } from "@/components/league/standings-team-table"
 import { StatMetricCard } from "@/components/league/stat-metric-card"
 import type { Team } from "@/lib/types"
 import { compareDivision, type RankableTeam } from "@/lib/sheet-standings"
-import { listStandingsSeasons, pickStandingsSeason } from "@/lib/standings-season"
+import { pickStandingsSeason } from "@/lib/standings-season"
 import { SeasonSwitcher } from "@/components/league/season-switcher"
 import Link from "next/link"
 import type { ReactNode } from "react"
@@ -84,47 +84,23 @@ function StandingsCard({
   )
 }
 
+export const revalidate = PUBLIC_LEAGUE_REVALIDATE_SECONDS
+
 export default async function StandingsPage({
   searchParams,
 }: {
   searchParams: Promise<{ season?: string }>
 }) {
   const { season: requestedSeason } = await searchParams
-  const supabase = await createClient()
-  const seasons = await listStandingsSeasons(supabase).catch((error: unknown) => {
+  const seasons = await listCachedStandingsSeasons().catch((error: unknown) => {
     console.error("[standings] season list error:", error)
     return []
   })
   const season = pickStandingsSeason(seasons, requestedSeason)
+  const loaded = season ? await loadCachedStandings(season.id) : { rows: [], meta: [] }
+  const metaById = new Map(loaded.meta.map((row) => [row.id, row]))
 
-    const { data: standingsRows, error: standingsError } = season
-    ? await supabase
-        .from("v_regular_team_rankings")
-        .select(
-          "team_id, team_name, conference, division, wins, losses, differential, sos, league_rank, streak_type, streak_len, coach_name"
-        )
-        .eq("season_id", season.id)
-        .order("league_rank", { ascending: true })
-    : { data: [], error: null }
-
-  if (standingsError) {
-    console.error("[standings] view fetch error:", standingsError)
-  }
-
-  const teamIds = (standingsRows ?? []).map((r) => r.team_id)
-  const { data: teamMeta } =
-    teamIds.length > 0
-      ? await supabase
-          .from("teams")
-          .select(
-            "id, coach_name, regular_wins, regular_losses, playoff_wins, playoff_losses, wins, losses, differential, streak_type, current_streak"
-          )
-          .in("id", teamIds)
-      : { data: [] }
-
-  const metaById = new Map((teamMeta ?? []).map((t) => [t.id, t]))
-
-  const teams: Team[] = (standingsRows ?? []).map((row) => {
+  const teams: Team[] = loaded.rows.map((row) => {
     const meta = metaById.get(row.team_id)
     const streakLen = Number(row.streak_len ?? meta?.current_streak ?? 0)
     const streakType = row.streak_type === "W" || row.streak_type === "L"

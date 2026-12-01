@@ -1,31 +1,14 @@
-import { createClient } from "@/lib/supabase/server"
+import { listCachedScheduleMatches, listCachedStandingsSeasons, PUBLIC_LEAGUE_REVALIDATE_SECONDS, type CachedScheduleMatch } from "@/lib/public-league-cache"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { listStandingsSeasons, pickStandingsSeason } from "@/lib/standings-season"
+import { pickStandingsSeason } from "@/lib/standings-season"
 import { isMatchPlayed } from "@/lib/match-display"
 import { SeasonSwitcher } from "@/components/league/season-switcher"
 
-type ScheduleTeam = {
-  name: string | null
-  coach_name: string | null
-  division: string | null
-}
+type ScheduleMatch = CachedScheduleMatch
 
-  type ScheduleMatch = {
-  id: string
-  week: number
-  playoff_round?: string | null
-  status?: string | null
-  winner_id: string | null
-  team1_id: string
-  team2_id: string
-  team1_score: number | null
-  team2_score: number | null
-  differential: number | null
-  team1: ScheduleTeam | null
-  team2: ScheduleTeam | null
-}
+export const revalidate = PUBLIC_LEAGUE_REVALIDATE_SECONDS
 
 export default async function SchedulePage({
   searchParams,
@@ -33,30 +16,12 @@ export default async function SchedulePage({
   searchParams: Promise<{ season?: string }>
 }) {
   const { season: requestedSeason } = await searchParams
-  const supabase = await createClient()
-  const seasons = await listStandingsSeasons(supabase).catch((error: unknown) => {
+  const seasons = await listCachedStandingsSeasons().catch((error: unknown) => {
     console.error("[schedule] season list error:", error)
     return []
   })
   const season = pickStandingsSeason(seasons, requestedSeason)
-
-  const { data: matches } = season
-    ? await supabase
-        .from("matches")
-        .select(
-          `
-      *,
-      team1:team1_id(name, coach_name, division),
-      team2:team2_id(name, coach_name, division),
-      winner:winner_id(name)
-    `,
-        )
-        .eq("season_id", season.id)
-        .order("week")
-        .order("created_at")
-    : { data: [] as ScheduleMatch[] }
-
-  const scheduleMatches = (matches ?? []) as ScheduleMatch[]
+  const scheduleMatches = season ? await listCachedScheduleMatches(season.id) : []
 
   // Group matches by week
   const matchesByWeek = scheduleMatches.reduce(
