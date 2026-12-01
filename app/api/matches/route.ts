@@ -4,11 +4,6 @@ import { getMatchesQuerySchema } from "@/lib/validation/matches"
 import { validationError, internalError } from "@/lib/api-error"
 import { listStandingsSeasons, resolveMatchesSeasonId } from "@/lib/standings-season"
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-)
-
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
@@ -21,6 +16,10 @@ export async function GET(request: Request) {
       return validationError("Invalid query", parsed.error.issues)
     }
     const { week, season_id: requestedSeasonId, season: requestedSeason } = parsed.data
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    )
     const seasons = await listStandingsSeasons(supabase).catch((error: unknown) => {
       console.error("[matches] season list error:", error)
       return []
