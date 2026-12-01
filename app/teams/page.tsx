@@ -1,5 +1,5 @@
-import { createClient } from "@/lib/supabase/server"
-import { getPublicLeagueTeams, publicRegularRecord, type PublicTeamRow } from "@/lib/teams-public"
+import { loadCachedPublicTeams, PUBLIC_LEAGUE_REVALIDATE_SECONDS } from "@/lib/public-league-cache"
+import { publicRegularRecord, type PublicTeamRow } from "@/lib/teams-public"
 import { SeasonSwitcher } from "@/components/league/season-switcher"
 import type { StandingsSeasonRow } from "@/lib/standings-season"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { PokeballIcon } from "@/components/ui/pokeball-icon"
 import Link from "next/link"
 
-export const dynamic = 'force-dynamic'
+export const revalidate = PUBLIC_LEAGUE_REVALIDATE_SECONDS
 
 const divisions = ["Kanto", "Johto", "Hoenn", "Sinnoh"]
 
@@ -113,11 +113,7 @@ export default async function TeamsPage({
 }) {
   try {
     const { season: requestedSeason } = await searchParams
-    const supabase = await createClient()
-    const loaded = await getPublicLeagueTeams(supabase, {
-      requestedSeason,
-      scope: "live",
-    })
+    const loaded = await loadCachedPublicTeams(requestedSeason ?? "")
     const teams = loaded.teams.filter((team) => !team.is_bye)
     const { seasonName, seasonId, seasons } = loaded
 

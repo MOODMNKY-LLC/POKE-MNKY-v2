@@ -1,8 +1,6 @@
-import { createClient } from "@/lib/supabase/server"
-import { getTeamRosterPicks } from "@/lib/team-roster-display"
-import { listPublicFreeAgency } from "@/lib/free-agency-history"
+import { findCachedTeamIdByName, loadCachedPublicTeam, PUBLIC_LEAGUE_REVALIDATE_SECONDS } from "@/lib/public-league-cache"
 import { isMatchPlayed, teamMatchMark } from "@/lib/match-display"
-import { listStandingsSeasons, pickStandingsSeason } from "@/lib/standings-season"
+import { pickStandingsSeason } from "@/lib/standings-season"
 import { SeasonSwitcher } from "@/components/league/season-switcher"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -19,7 +17,7 @@ import { CalendarDays, Shield, Swords, TrendingUp, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { LeagueTeamRosterClient } from "@/components/dashboard/league-team-roster-client"
 
-export const dynamic = "force-dynamic"
+export const revalidate = PUBLIC_LEAGUE_REVALIDATE_SECONDS
 
 function winPct(wins: number, losses: number) {
   const total = wins + losses
@@ -50,72 +48,26 @@ export default async function TeamDetailPage({
 }) {
   const { id } = await params
   const { season: requestedSeason } = await searchParams
-  const supabase = await createClient()
-  const seasons = await listStandingsSeasons(supabase).catch((error: unknown) => {
-    console.error("[team] season list error:", error)
-    return []
-  })
+  const loaded = await loadCachedPublicTeam(id)
+  const { team, seasons, roster, moves, weeks, matches } = loaded
 
-  const { data: team, error: teamError } = await supabase
-    .from("teams")
-    .select("*")
-    .eq("id", id)
-    .single()
-
-  if (teamError || !team) {
+  if (!team) {
     notFound()
   }
 
   const requested = requestedSeason ? pickStandingsSeason(seasons, requestedSeason) : null
   let seasonNote: string | null = null
   if (requested && requested.id !== team.season_id) {
-    const { data: sibling } = await supabase
-      .from("teams")
-      .select("id")
-      .eq("season_id", requested.id)
-      .eq("name", team.name)
-      .maybeSingle()
-    if (sibling?.id && sibling.id !== team.id) {
-      redirect(`/teams/${sibling.id}?season=${encodeURIComponent(requested.id)}`)
+    const siblingId = await findCachedTeamIdByName(requested.id, team.name)
+    if (siblingId && siblingId !== team.id) {
+      redirect(`/teams/${siblingId}?season=${encodeURIComponent(requested.id)}`)
     }
     seasonNote = `${team.name} is not in ${requested.name}.`
   }
 
   const season = seasons.find((row) => row.id === team.season_id) ?? null
   const seasonName = season?.name ?? "Season"
-  const rosterSeasonId = team.season_id as string | null
-
-  const roster = rosterSeasonId
-    ? await getTeamRosterPicks(supabase, team.id, rosterSeasonId)
-    : []
-  const moves = rosterSeasonId ? await listPublicFreeAgency(supabase, rosterSeasonId, team.id) : []
-
-  const { data: matchweeks } = rosterSeasonId
-    ? await supabase
-        .from("matchweeks")
-        .select("week_number")
-        .eq("season_id", rosterSeasonId)
-        .order("week_number", { ascending: true })
-    : { data: [] }
-
-  const weeks = matchweeks?.map((w) => w.week_number) ?? [1]
-
-  const matchesQuery = supabase
-    .from("matches")
-    .select(
-      `
-      *,
-      team1:team1_id(name),
-      team2:team2_id(name),
-      winner:winner_id(name)
-    `,
-    )
-    .or(`team1_id.eq.${team.id},team2_id.eq.${team.id}`)
-    .order("week", { ascending: false })
-    .limit(5)
-  const { data: matches } = rosterSeasonId
-    ? await matchesQuery.eq("season_id", rosterSeasonId)
-    : await matchesQuery
+  const rosterSeasonId = team.season_id
   const rosterCount = roster.length
   const playedMatches = matches?.filter((match) => isMatchPlayed(match)) ?? []
   const matchCount = playedMatches.length
