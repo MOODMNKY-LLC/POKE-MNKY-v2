@@ -18,7 +18,7 @@ const coach: CoachNavContext = {
   isCoach: true,
   onboardingComplete: true,
   draftPhase: "none",
-  flags: { freeAgencyAndTrades: false },
+  flags: { freeAgencyAndTrades: false, trainerWallet: false },
 }
 
 const groupIds = (ctx: CoachNavContext) => getVisibleGroups(ctx).map((g) => g.id)
@@ -44,8 +44,14 @@ describe("coach nav visibility", () => {
   it("hides free agency and trade block unless the flag is on", () => {
     expect(itemIds(coach)).not.toContain("free-agency")
     expect(itemIds(coach)).not.toContain("trade-block")
-    const flagged = { ...coach, flags: { freeAgencyAndTrades: true } }
+    const flagged = { ...coach, flags: { freeAgencyAndTrades: true, trainerWallet: false } }
     expect(itemIds(flagged)).toEqual(expect.arrayContaining(["free-agency", "trade-block"]))
+  })
+
+  it("shows Trainer Wallet only when the flag is on", () => {
+    expect(itemIds(coach)).not.toContain("trainer-wallet")
+    const flagged = { ...coach, flags: { freeAgencyAndTrades: false, trainerWallet: true } }
+    expect(itemIds(flagged)).toContain("trainer-wallet")
   })
 
   it("shows onboarding only while it is incomplete", () => {
@@ -160,6 +166,8 @@ describe("config integrity", () => {
   it("defaults the feature flag to off and reads the env override", () => {
     expect(getNavFlags({}).freeAgencyAndTrades).toBe(false)
     expect(getNavFlags({ NEXT_PUBLIC_COACH_NAV_FREE_AGENCY_TRADES: "true" }).freeAgencyAndTrades).toBe(true)
+    expect(getNavFlags({}).trainerWallet).toBe(false)
+    expect(getNavFlags({ TRAINER_WALLET_ENABLED: "true" }).trainerWallet).toBe(true)
   })
 })
 
