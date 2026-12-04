@@ -19,6 +19,7 @@ import {
   fetchSeasonSandboxFlags,
 } from "@/lib/season-sim/sandbox-guard"
 import { getCurrentSeasonIdWithFallback } from "@/lib/seasons"
+import { awardMatch } from "@/lib/wallet/payouts"
 
 export type CompleteMatchResult = {
   match_id: string
@@ -98,6 +99,15 @@ export async function finalizeMatchAfterInsert(
       })
     } catch (err) {
       console.error("[match-result-complete] Activity log failed:", err)
+    }
+  }
+
+  // Trainer Wallet match payouts (no-op when TRAINER_WALLET_PAYOUTS_ENABLED is off).
+  if (emitLive) {
+    try {
+      await awardMatch(matchId)
+    } catch (err) {
+      console.error("[match-result-complete] Wallet awardMatch failed:", err)
     }
   }
 

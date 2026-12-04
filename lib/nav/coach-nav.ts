@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CircleUser,
   ClipboardList,
+  Coins,
   Hammer,
   History,
   Home,
@@ -37,6 +38,8 @@ export type DraftPhase = "active" | "upcoming" | "none" | "unknown"
 export interface NavFlags {
   /** Free agency and trade block links. Off while the league sheet is the source of truth. */
   freeAgencyAndTrades: boolean
+  /** Trainer Wallet / Pokédex. Off unless TRAINER_WALLET_ENABLED === "true". */
+  trainerWallet: boolean
 }
 
 export interface CoachNavContext {
@@ -52,7 +55,7 @@ export const DEFAULT_NAV_CONTEXT: CoachNavContext = {
   isCoach: false,
   onboardingComplete: true,
   draftPhase: "unknown",
-  flags: { freeAgencyAndTrades: false },
+  flags: { freeAgencyAndTrades: false, trainerWallet: false },
 }
 
 export interface NavAlias {
@@ -312,6 +315,17 @@ export const COACH_NAV_GROUPS: CoachNavGroup[] = [
         aliases: [{ title: "Settings", href: "/dashboard/settings", exact: true }],
       },
       {
+        id: "trainer-wallet",
+        title: "Trainer Wallet",
+        href: "/dashboard/trainer",
+        icon: Coins,
+        keywords: ["pokecoins", "pokédex", "balls", "wallet", "trainer"],
+        isVisible: (ctx) => ctx.flags.trainerWallet,
+        children: [
+          { id: "trainer-pokedex", title: "Trainer Pokédex", href: "/dashboard/trainer/pokedex" },
+        ],
+      },
+      {
         id: "discord",
         title: "Discord link",
         href: "/dashboard/guides/discord-integration",
@@ -472,6 +486,7 @@ export function resolveActiveSection(
 export function getNavFlags(env: Record<string, string | undefined> = process.env): NavFlags {
   return {
     freeAgencyAndTrades: env.NEXT_PUBLIC_COACH_NAV_FREE_AGENCY_TRADES === "true",
+    trainerWallet: env.TRAINER_WALLET_ENABLED === "true",
   }
 }
 
