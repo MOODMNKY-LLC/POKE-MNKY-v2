@@ -5,6 +5,7 @@ import {
   TrainerWalletClient,
   type LedgerRow,
 } from "@/components/wallet/trainer-wallet-client"
+import { getCoachBalance } from "@/lib/wallet/balance"
 import { isTrainerWalletEnabled } from "@/lib/wallet/config"
 
 export const dynamic = "force-dynamic"
@@ -42,8 +43,7 @@ export default async function TrainerWalletPage() {
     return <TrainerWalletClient linked={false} balance={0} masterBalls={0} ledger={[]} />
   }
 
-  const [{ data: amounts }, { data: ledgerRows }, { data: inventory }] = await Promise.all([
-    supabase.from("wallet_ledger").select("amount").eq("coach_id", coach.id),
+  const [{ data: ledgerRows }, { data: inventory }, balance] = await Promise.all([
     supabase
       .from("wallet_ledger")
       .select("id, amount, reason, source_type, source_id, metadata, created_at")
@@ -56,9 +56,9 @@ export default async function TrainerWalletPage() {
       .eq("coach_id", coach.id)
       .eq("item", "master_ball")
       .maybeSingle(),
+    getCoachBalance(coach.id),
   ])
 
-  const balance = (amounts ?? []).reduce((sum, row) => sum + (row.amount ?? 0), 0)
   const ledger = (ledgerRows ?? []) as LedgerRow[]
 
   return (

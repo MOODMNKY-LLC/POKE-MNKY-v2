@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase/server"
+import { getCoachBalance } from "@/lib/wallet/balance"
 import { isTrainerWalletEnabled } from "@/lib/wallet/config"
 
 export const dynamic = "force-dynamic"
@@ -35,9 +36,8 @@ export async function GET() {
       })
     }
 
-    const [{ data: allAmounts, error: sumError }, { data: ledgerRows, error: ledgerError }, { data: inventory }] =
+    const [{ data: ledgerRows, error: ledgerError }, { data: inventory }] =
       await Promise.all([
-        supabase.from("wallet_ledger").select("amount").eq("coach_id", coach.id),
         supabase
           .from("wallet_ledger")
           .select("id, amount, reason, source_type, source_id, metadata, created_at")
@@ -52,12 +52,6 @@ export async function GET() {
           .maybeSingle(),
       ])
 
-    if (sumError) {
-      return NextResponse.json(
-        { error: "Failed to sum balance", details: sumError.message },
-        { status: 500 }
-      )
-    }
     if (ledgerError) {
       return NextResponse.json(
         { error: "Failed to load ledger", details: ledgerError.message },
@@ -65,7 +59,16 @@ export async function GET() {
       )
     }
 
-    const balance = (allAmounts ?? []).reduce((sum, row) => sum + (row.amount ?? 0), 0)
+    let balance: number
+    try {
+      balance = await getCoachBalance(coach.id)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "balance_failed"
+      return NextResponse.json(
+        { error: "Failed to sum balance", details: message },
+        { status: 500 }
+      )
+    }
 
     return NextResponse.json({
       linked: true,

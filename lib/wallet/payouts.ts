@@ -2,9 +2,9 @@ import { createServiceRoleClient } from "@/lib/supabase/service"
 import { isWalletPayoutsEnabled } from "@/lib/wallet/config"
 import {
   computeMatchRewards,
-  type MatchRewardEntry,
   type MatchRewardMatch,
 } from "@/lib/wallet/match-rewards"
+import { reconcileMatchRewards } from "@/lib/wallet/reconcile-match-rewards"
 
 export type AwardMatchResult = {
   ok: boolean
@@ -12,6 +12,7 @@ export type AwardMatchResult = {
   reason?: string
   inserted?: number
   entryCount?: number
+  revision?: number
   error?: string
 }
 
@@ -50,6 +51,11 @@ function asMatch(row: CompletedMatchRow): MatchRewardMatch {
     played_at: row.played_at,
     created_at: row.created_at,
   }
+}
+
+function clampKos(score: number | null | undefined): number {
+  const n = typeof score === "number" && Number.isFinite(score) ? Math.trunc(score) : 0
+  return Math.max(0, Math.min(6, n))
 }
 
 /**
@@ -129,6 +135,7 @@ async function winStreakIncluding(
 /**
  * Award PokéCoins for a completed match. Never throws to callers.
  * No-ops unless TRAINER_WALLET_PAYOUTS_ENABLED === "true".
+ * Reconciles prior awards when a completed result is corrected.
  */
 export async function awardMatch(matchId: string): Promise<AwardMatchResult> {
   try {
@@ -236,7 +243,7 @@ export async function awardMatch(matchId: string): Promise<AwardMatchResult> {
           : Promise.resolve(0),
       ])
 
-    const entries: MatchRewardEntry[] = computeMatchRewards({
+    const desired = computeMatchRewards({
       match: asMatch(row),
       team1CoachId,
       team2CoachId,
@@ -248,23 +255,62 @@ export async function awardMatch(matchId: string): Promise<AwardMatchResult> {
       seasonIsSandbox,
     })
 
-    if (entries.length === 0) {
-      return { ok: true, skipped: true, reason: "no_entries", entryCount: 0, inserted: 0 }
+    const { data: existingRows, error: existingError } = await supabase
+      .from("wallet_ledger")
+      .select("coach_id, amount, reason, idempotency_key, metadata")
+      .eq("source_type", "match")
+      .eq("source_id", matchId)
+
+    if (existingError) {
+      return { ok: false, error: existingError.message }
+    }
+
+    const batch = reconcileMatchRewards({
+      matchId,
+      seasonId: row.season_id,
+      desired,
+      existing: (existingRows ?? []).map((r) => ({
+        coach_id: r.coach_id,
+        amount: r.amount,
+        reason: r.reason,
+        idempotency_key: r.idempotency_key,
+        metadata: (r.metadata ?? null) as Record<string, unknown> | null,
+      })),
+      week: row.week,
+      team1Score: clampKos(row.team1_score),
+      team2Score: clampKos(row.team2_score),
+    })
+
+    if (batch.unchanged || batch.entries.length === 0) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: batch.unchanged ? "already_reconciled" : "no_entries",
+        entryCount: 0,
+        inserted: 0,
+        revision: batch.revision,
+      }
     }
 
     const { data: inserted, error: rpcError } = await supabase.rpc("wallet_post_entries", {
-      p_entries: entries,
+      p_entries: batch.entries,
     })
 
     if (rpcError) {
       console.error("[wallet/payouts] wallet_post_entries failed:", rpcError.message)
-      return { ok: false, error: rpcError.message, entryCount: entries.length }
+      return {
+        ok: false,
+        error: rpcError.message,
+        entryCount: batch.entries.length,
+        revision: batch.revision,
+      }
     }
 
     return {
       ok: true,
       inserted: typeof inserted === "number" ? inserted : Number(inserted ?? 0),
-      entryCount: entries.length,
+      entryCount: batch.entries.length,
+      revision: batch.revision,
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "award_match_failed"
