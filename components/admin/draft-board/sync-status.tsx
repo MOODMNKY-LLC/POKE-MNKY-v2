@@ -8,7 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
 import { RefreshCw, CheckCircle2, XCircle, Loader2 } from "lucide-react"
 import Link from "next/link"
-import { usePullSyncEnabled } from "./use-pull-sync-enabled"
+import { usePullSyncState } from "./use-pull-sync-enabled"
 
 interface SyncJob {
   job_id: string
@@ -59,7 +59,8 @@ export function SyncStatus() {
   const [syncing, setSyncing] = useState(false)
   const syncJobsRef = useRef<SyncJob[]>([])
   const { toast } = useToast()
-  const pullSyncEnabled = usePullSyncEnabled()
+  const { enabled: pullSyncEnabled, known: pullSyncKnown } = usePullSyncState()
+  const pullSyncOff = pullSyncKnown && !pullSyncEnabled
 
   syncJobsRef.current = syncJobs
 
@@ -166,7 +167,9 @@ export function SyncStatus() {
           Sync Status
         </CardTitle>
         <CardDescription>
-          Notion Draft Board synchronization with Supabase
+          {pullSyncOff
+            ? "Notion changes are not copied onto the draft."
+            : "The Notion page does not change the draft unless sync is turned on."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -179,8 +182,10 @@ export function SyncStatus() {
             {/* Current Status */}
             {latestJob && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Last Sync</span>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="text-sm font-medium">
+                    {pullSyncOff ? "Last Notion sync (from before it was turned off)" : "Last Sync"}
+                  </span>
                   <Badge
                     variant={
                       isStale
@@ -226,14 +231,14 @@ export function SyncStatus() {
                     )}
                   </div>
                 )}
-                {isRunning && (
+                {isRunning && pullSyncEnabled && (
                   <Alert className="border-primary/50 bg-primary/5">
                     <AlertDescription className="text-xs">
                       Sync in progress. Changes from Notion are being applied to the draft pool.
                     </AlertDescription>
                   </Alert>
                 )}
-                {latestJob.status === "completed" && (
+                {pullSyncEnabled && latestJob.status === "completed" && (
                   <Alert className="border-green-500/30 bg-green-500/5">
                     <AlertDescription className="text-xs flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
@@ -275,11 +280,11 @@ export function SyncStatus() {
             )}
 
             {/* Sync Buttons: fail closed, only shown once the server confirms pull sync is on */}
-            {!pullSyncEnabled ? (
+            {pullSyncOff ? (
               <p className="text-xs text-muted-foreground">
-                Notion → app sync is disabled (NOTION_PULL_SYNC_ENABLED)
+                Notion → app sync is off by design
               </p>
-            ) : (
+            ) : pullSyncEnabled ? (
             <div className="flex flex-col gap-2">
               <div className="flex gap-2">
                 <Button
@@ -314,7 +319,7 @@ export function SyncStatus() {
                 Incremental: quick updates. Full: also removes Pokémon unchecked in Notion.
               </p>
             </div>
-            )}
+            ) : null}
 
             {/* Recent Jobs */}
             {syncJobs.length > 1 && (

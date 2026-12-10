@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { createBrowserClient } from "@/lib/supabase/client"
+import { fetchAllPages } from "@/lib/supabase/fetch-all-pages"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -39,10 +40,49 @@ interface AnalyticsData {
   warnings: string[]
 }
 
+const TYPE_ID_CHUNK = 200
+
+type DraftPoolStatusCount = "available" | "banned" | "drafted"
+
+async function countByStatus(
+  supabase: NonNullable<ReturnType<typeof createBrowserClient>>,
+  seasonId: string,
+  status: DraftPoolStatusCount,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from("draft_pool")
+    .select("*", { count: "exact", head: true })
+    .eq("season_id", seasonId)
+    .eq("status", status)
+
+  if (error) throw error
+  return count ?? 0
+}
+
+async function fetchTypes(
+  supabase: NonNullable<ReturnType<typeof createBrowserClient>>,
+  pokemonIds: number[],
+): Promise<PokemonTypeRow[]> {
+  const rows: PokemonTypeRow[] = []
+  for (let index = 0; index < pokemonIds.length; index += TYPE_ID_CHUNK) {
+    const chunk = pokemonIds.slice(index, index + TYPE_ID_CHUNK)
+    const page = await fetchAllPages<PokemonTypeRow>((from, to) =>
+      supabase
+        .from("pokemon_cache")
+        .select("pokemon_id, types")
+        .in("pokemon_id", chunk)
+        .order("pokemon_id", { ascending: true })
+        .range(from, to),
+    )
+    rows.push(...page)
+  }
+  return rows
+}
+
 export function AnalyticsDashboard() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
   const [loading, setLoading] = useState(true)
-  const [seasonId, setSeasonId] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [supabase, setSupabase] = useState<ReturnType<typeof createBrowserClient> | null>(null)
 
   useEffect(() => {
@@ -54,35 +94,38 @@ export function AnalyticsDashboard() {
     if (!supabase) return
     try {
       // Get current season
-      const { data: season } = await supabase
+      const { data: season, error: seasonError } = await supabase
         .from("seasons")
         .select("id")
         .eq("is_current", true)
-        .single()
+        .maybeSingle()
+
+      if (seasonError) throw seasonError
 
       if (!season) {
         setLoading(false)
         return
       }
 
-      setSeasonId(season.id)
+      setLoadError(null)
 
-      // Fetch draft pool data
-      const { data: draftPool, error } = await supabase
-        .from("draft_pool")
-        .select("point_value, status, pokemon_id, generation")
-        .eq("season_id", season.id)
-
-      if (error) throw error
-
-      // Calculate statistics
-      const totalAvailable = draftPool?.filter((p: DraftPoolStatRow) => p.status === "available").length || 0
-      const totalBanned = draftPool?.filter((p: DraftPoolStatRow) => p.status === "banned").length || 0
-      const totalDrafted = draftPool?.filter((p: DraftPoolStatRow) => p.status === "drafted").length || 0
+      const [totalAvailable, totalBanned, totalDrafted, draftPool] = await Promise.all([
+        countByStatus(supabase, season.id, "available"),
+        countByStatus(supabase, season.id, "banned"),
+        countByStatus(supabase, season.id, "drafted"),
+        fetchAllPages<DraftPoolStatRow>((from, to) =>
+          supabase
+            .from("draft_pool")
+            .select("point_value, status, pokemon_id, generation")
+            .eq("season_id", season.id)
+            .order("pokemon_name", { ascending: true })
+            .range(from, to),
+        ),
+      ])
 
       // Point distribution
       const pointDistMap = new Map<number, number>()
-      draftPool?.forEach((p: DraftPoolStatRow) => {
+      draftPool.forEach((p: DraftPoolStatRow) => {
         if (p.status === "available" && p.point_value) {
           pointDistMap.set(
             p.point_value,
@@ -96,20 +139,20 @@ export function AnalyticsDashboard() {
 
       // Generation distribution
       const genDist: Record<number, number> = {}
-      draftPool?.forEach((p: DraftPoolStatRow) => {
+      draftPool.forEach((p: DraftPoolStatRow) => {
         if (p.status === "available" && p.generation) {
           genDist[p.generation] = (genDist[p.generation] || 0) + 1
         }
       })
 
-      // Fetch type coverage (requires join with pokemon_cache)
       const pokemonIds = [
-        ...new Set(draftPool?.map((p: DraftPoolStatRow) => p.pokemon_id).filter(Boolean) || []),
+        ...new Set(
+          draftPool
+            .map((p: DraftPoolStatRow) => p.pokemon_id)
+            .filter((id): id is number => typeof id === "number"),
+        ),
       ]
-      const { data: pokemonData } = await supabase
-        .from("pokemon_cache")
-        .select("pokemon_id, types")
-        .in("pokemon_id", pokemonIds)
+      const pokemonData = pokemonIds.length > 0 ? await fetchTypes(supabase, pokemonIds) : []
 
       const typeMap = new Map<string, number>()
       pokemonData?.forEach((p: PokemonTypeRow) => {
@@ -150,8 +193,10 @@ export function AnalyticsDashboard() {
         generationDistribution: genDist,
         warnings,
       })
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error("Error loading analytics:", error)
+      setAnalytics(null)
+      setLoadError("We couldn't load the board totals. Refresh the page.")
     } finally {
       setLoading(false)
     }
@@ -191,7 +236,9 @@ export function AnalyticsDashboard() {
         </CardHeader>
         <CardContent>
           <Alert>
-            <AlertDescription>No current season found</AlertDescription>
+            <AlertDescription>
+              {loadError ?? "No current season is set, so there are no board totals to show."}
+            </AlertDescription>
           </Alert>
         </CardContent>
       </Card>
@@ -260,7 +307,7 @@ export function AnalyticsDashboard() {
                     <div
                       className="h-full bg-primary"
                       style={{
-                        width: `${(dist.count / analytics.totalAvailable) * 100}%`,
+                        width: `${analytics.totalAvailable > 0 ? (dist.count / analytics.totalAvailable) * 100 : 0}%`,
                       }}
                     />
                   </div>

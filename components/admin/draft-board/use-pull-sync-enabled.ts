@@ -18,8 +18,19 @@ async function fetchPullSyncEnabled(url: string): Promise<boolean> {
 
 /** Returns true only once the server has confirmed Notion -> app pull sync is enabled. */
 export function usePullSyncEnabled(): boolean {
-  const { data } = useSWR<boolean>(STATUS_URL, fetchPullSyncEnabled, {
+  return usePullSyncState().enabled
+}
+
+/**
+ * `known` is false until the status request finishes.
+ * Until then, treat sync as off so the controls stay hidden.
+ */
+export function usePullSyncState(): { enabled: boolean; known: boolean } {
+  const { data, isLoading } = useSWR<boolean>(STATUS_URL, fetchPullSyncEnabled, {
     revalidateOnFocus: false,
   })
-  return data === true
+  return {
+    enabled: data === true,
+    known: !isLoading && data !== undefined,
+  }
 }
