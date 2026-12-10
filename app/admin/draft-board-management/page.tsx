@@ -1,5 +1,6 @@
-import { createServerClient } from "@/lib/supabase/server"
+import Link from "next/link"
 import { redirect } from "next/navigation"
+import { getDraftStaffProfile } from "@/lib/admin-draft-auth"
 import { NotionIntegrationPanel } from "@/components/admin/draft-board/notion-integration-panel"
 import { SyncStatus } from "@/components/admin/draft-board/sync-status"
 import { DraftBoardAnalysisCard } from "@/components/admin/draft-board/draft-board-analysis-card"
@@ -10,49 +11,60 @@ import { N8nStatus } from "@/components/admin/draft-board/n8n-status"
 import { RealtimeStatus } from "@/components/admin/draft-board/realtime-status"
 
 export default async function DraftBoardManagementPage() {
-  const supabase = await createServerClient()
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  const staff = await getDraftStaffProfile()
 
-  if (authError || !user) {
-    redirect("/auth/login")
+  if (!staff.ok) {
+    if (staff.status === 401) {
+      redirect("/auth/login")
+    }
+
+    return (
+      <div className="container mx-auto p-6">
+        <h1 className="text-3xl font-bold tracking-tight">Draft Board Management</h1>
+        <p className="text-muted-foreground mt-2">This page is for league admins.</p>
+      </div>
+    )
   }
-
-  // Check if user is admin (you may want to add role checking here)
-  // For now, we'll allow any authenticated user
 
   return (
     <div className="container mx-auto p-6 space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Draft Board Management</h1>
-        <p className="text-muted-foreground mt-2">
-          Monitor the live board and use advanced overrides. Primary pool workflow is in-app.
-        </p>
+        <p className="text-muted-foreground mt-2">Check the live board and change one Pokémon when you need to.</p>
       </div>
 
-      {/* How to populate the draft pool */}
       <div className="rounded-lg border bg-muted/50 p-4 text-sm">
-        <h2 className="font-semibold mb-2">Recommended: in-app pool workflow</h2>
+        <h2 className="font-semibold mb-2">How the live board is set up</h2>
         <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
           <li>
-            <strong className="text-foreground">Draft Pool Rules</strong> — Generate season pool, then Publish to draft
-            board (<code className="rounded bg-muted px-1">/admin/draft-pool-rules</code>).
+            <Link href="/admin/draft-pool" className="font-medium text-foreground underline">
+              Draft Pool Editor
+            </Link>{" "}
+            — change one Pokémon.
           </li>
           <li>
-            <strong className="text-foreground">Create draft session</strong> — Wizard auto-publishes when generating or
-            loading a pool. See <code className="rounded bg-muted px-1">docs/DRAFT-IN-APP-OPERATIONS.md</code>.
+            <Link href="/admin/draft-pool-rules" className="font-medium text-foreground underline">
+              Draft Pool Rules
+            </Link>{" "}
+            — rebuild the whole pool.
           </li>
           <li>
-            <strong className="text-foreground">Coaches draft</strong> —{" "}
-            <code className="rounded bg-muted px-1">/dashboard/draft/board</code> via pick-by-name API.
+            <Link href="/admin/draft/sessions" className="font-medium text-foreground underline">
+              Create a draft session
+            </Link>{" "}
+            — open the draft when the pool is ready.
+          </li>
+          <li>
+            <Link href="/dashboard/draft/board" className="font-medium text-foreground underline">
+              Coaches draft
+            </Link>{" "}
+            — coaches pick from the live board.
           </li>
         </ol>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Notion/n8n panels below are legacy only. Quick Edit writes directly to draft_pool (advanced).
-        </p>
+        <p className="mt-2 text-muted-foreground">Notion is read-only. Changes there do not update the draft.</p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Left Column */}
         <div className="space-y-6">
           <NotionIntegrationPanel />
           <SyncStatus />
@@ -60,7 +72,6 @@ export default async function DraftBoardManagementPage() {
           <WebhookStatus />
         </div>
 
-        {/* Right Column */}
         <div className="space-y-6">
           <AnalyticsDashboard />
           <QuickEditPanel />

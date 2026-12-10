@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { useToast } from "@/hooks/use-toast"
 import { Workflow, CheckCircle2, XCircle, ExternalLink, Loader2, Play } from "lucide-react"
-import { usePullSyncEnabled } from "./use-pull-sync-enabled"
+import { usePullSyncState } from "./use-pull-sync-enabled"
 
 interface N8nWorkflow {
   id: string
@@ -28,7 +28,7 @@ export function N8nStatus() {
   const [executions, setExecutions] = useState<N8nExecution[]>([])
   const [loading, setLoading] = useState(true)
   const { toast } = useToast()
-  const pullSyncEnabled = usePullSyncEnabled()
+  const { enabled: pullSyncEnabled, known: pullSyncKnown } = usePullSyncState()
 
   useEffect(() => {
     loadWorkflows()
@@ -101,7 +101,7 @@ export function N8nStatus() {
             {workflows.length === 0 ? (
               <Alert>
                 <AlertDescription className="text-xs">
-                  No workflows found. Create one to enable automated Notion sync.
+                  No workflows are listed. Changes in Notion do not reach the draft.
                 </AlertDescription>
               </Alert>
             ) : (
@@ -127,9 +127,9 @@ export function N8nStatus() {
               </div>
             )}
 
-            {!pullSyncEnabled && (
+            {pullSyncKnown && !pullSyncEnabled && (
               <p className="text-xs text-muted-foreground">
-                Notion → app sync is disabled (NOTION_PULL_SYNC_ENABLED)
+                Notion → app sync is off by design
               </p>
             )}
 
