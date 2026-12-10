@@ -17,17 +17,15 @@
  * - No RLS permission issues
  */
 
-import { createClient } from "@supabase/supabase-js"
+const GRAPHQL_ENDPOINT = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/graphql/v1`
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
-
-if (!supabaseServiceKey) {
-  throw new Error("SUPABASE_SERVICE_ROLE_KEY is required for server-side GraphQL client")
+function getServiceKey(): string {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+  if (!serviceKey) {
+    throw new Error("SUPABASE_SERVICE_ROLE_KEY is required for server-side GraphQL client")
+  }
+  return serviceKey
 }
-
-// GraphQL endpoint
-const GRAPHQL_ENDPOINT = `${supabaseUrl}/graphql/v1`
 
 interface GraphQLResponse<T> {
   data?: T
@@ -41,6 +39,8 @@ let graphqlAvailable: boolean | null = null
 
 async function checkGraphQLAvailability(): Promise<boolean> {
   if (graphqlAvailable !== null) return graphqlAvailable
+
+  const supabaseServiceKey = getServiceKey()
 
   try {
     const response = await fetch(GRAPHQL_ENDPOINT, {
@@ -76,6 +76,7 @@ async function graphqlQuery<T = any>(
     throw new Error("GraphQL endpoint not available - use REST fallback")
   }
 
+  const supabaseServiceKey = getServiceKey()
   const response = await fetch(GRAPHQL_ENDPOINT, {
     method: "POST",
     headers: {

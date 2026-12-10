@@ -1,4 +1,4 @@
-# Docker ignore file for Discord Bot
+# Docker ignore file for the Coolify web build
 # Exclude unnecessary files from Docker build context
 
 # Dependencies
@@ -38,14 +38,6 @@ build
 **/*.spec.tsx
 __tests__
 coverage
-
-# Next.js specific (not needed for bot)
-app
-components
-public
-styles
-next.config.mjs
-postcss.config.mjs
 
 # Supabase local (not needed)
 supabase/.gitignore

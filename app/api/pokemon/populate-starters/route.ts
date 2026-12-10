@@ -10,14 +10,8 @@
  */
 
 import { NextResponse } from "next/server"
-import { createClient } from "@supabase/supabase-js"
 import { requireLeagueAdmin } from "@/lib/admin-api-auth"
 import { readPokemon } from "@/lib/pokemon-read"
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!,
-)
 
 // All starter Pokemon IDs (27 starters across 9 generations)
 const STARTER_POKEMON_IDS = [
