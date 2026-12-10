@@ -69,7 +69,7 @@ describe("callbackRedirectLocation", () => {
     ).toBe("https://poke-mnky.vercel.app/dashboard")
   })
 
-  it("does not apply a forwarded host when proto is missing", () => {
+  it("uses https for a public forwarded host when proto is missing", () => {
     expect(
       callbackRedirectLocation({
         path: "/dashboard",
@@ -77,7 +77,85 @@ describe("callbackRedirectLocation", () => {
         forwardedProto: null,
         requestOrigin: vercelOrigin,
       }),
-    ).toBe("https://poke-mnky.vercel.app/dashboard")
+    ).toBe("https://draft.moodmnky.com/dashboard")
+  })
+
+  it("upgrades a public forwarded host from http to https", () => {
+    expect(
+      callbackRedirectLocation({
+        path: "/auth/login?error=no_code",
+        forwardedHost: "poke-mnky.moodmnky.com",
+        forwardedProto: "http",
+        requestOrigin: internalOrigin,
+      }),
+    ).toBe("https://poke-mnky.moodmnky.com/auth/login?error=no_code")
+
+    expect(
+      callbackRedirectLocation({
+        path: "/dashboard",
+        forwardedHost: "poke-mnky.moodmnky.com",
+        forwardedProto: "HTTP",
+        requestOrigin: internalOrigin,
+      }),
+    ).toBe("https://poke-mnky.moodmnky.com/dashboard")
+  })
+
+  it("does not force https for localhost or 127.0.0.1", () => {
+    expect(
+      callbackRedirectLocation({
+        path: "/dashboard",
+        forwardedHost: "localhost",
+        forwardedProto: "http",
+        requestOrigin: "http://localhost:3000",
+      }),
+    ).toBe("/dashboard")
+
+    expect(
+      callbackRedirectLocation({
+        path: "/dashboard",
+        forwardedHost: "localhost:3000",
+        forwardedProto: null,
+        requestOrigin: "http://localhost:3000",
+      }),
+    ).toBe("/dashboard")
+
+    expect(
+      callbackRedirectLocation({
+        path: "/auth/login?error=no_code",
+        forwardedHost: "127.0.0.1",
+        forwardedProto: "http",
+        requestOrigin: "http://127.0.0.1:3000",
+      }),
+    ).toBe("/auth/login?error=no_code")
+
+    expect(
+      callbackRedirectLocation({
+        path: "/dashboard",
+        forwardedHost: "127.0.0.1:3000",
+        forwardedProto: "http",
+        requestOrigin: "http://127.0.0.1:3000",
+      }),
+    ).toBe("/dashboard")
+  })
+
+  it("keeps https when the forwarded proto for loopback is https", () => {
+    expect(
+      callbackRedirectLocation({
+        path: "/dashboard",
+        forwardedHost: "localhost:3000",
+        forwardedProto: "https",
+        requestOrigin: "http://localhost:3000",
+      }),
+    ).toBe("https://localhost:3000/dashboard")
+
+    expect(
+      callbackRedirectLocation({
+        path: "/dashboard",
+        forwardedHost: "127.0.0.1",
+        forwardedProto: "https",
+        requestOrigin: "http://127.0.0.1:3000",
+      }),
+    ).toBe("https://127.0.0.1/dashboard")
   })
 
   it("does not apply a forwarded proto when host is missing", () => {

@@ -2,12 +2,13 @@
  * OAuth callback redirect target.
  *
  * Coolify's proxy serves the app on an internal listener, so a redirect to
- * `request.url` leaves the public host. `x-forwarded-host` and
- * `x-forwarded-proto` are applied only when both are present and valid.
- * When either is missing, a public request origin (Vercel, custom domain,
- * local dev on a real hostname) is used as-is. An internal listener with no
- * forwarded headers keeps a relative Location, so the browser stays on the
- * host it already requested.
+ * `request.url` leaves the public host. A public `x-forwarded-host` is the
+ * browser's host. Prefer `x-forwarded-proto` when it is `https`. When that
+ * header is missing or `http`, still use `https` — the proxy speaks plain
+ * HTTP to the app while Cloudflare terminates TLS. `localhost` and
+ * `127.0.0.1` keep their scheme so local dev is not upgraded. Other internal
+ * listeners are ignored. With no usable forwarded host, a public request
+ * origin is used as-is, and an internal listener keeps a relative Location.
  */
 
 export interface CallbackRedirectInput {
@@ -45,15 +46,40 @@ export function callbackRedirectLocation(input: CallbackRedirectInput): string {
 
 function originFromForwardedHeaders(hostHeader: string | null, protoHeader: string | null): string | null {
   const host = normalizeForwardedHost(firstForwardedToken(hostHeader))
+  if (!host || !isSafeForwardedHost(host)) return null
+
   const proto = firstForwardedToken(protoHeader)?.toLowerCase() ?? null
-  if (!host || !proto) return null
-  if (proto !== "http" && proto !== "https") return null
-  if (!isSafeForwardedHost(host)) return null
-  const origin = `${proto}://${host}`
-  // An internal or spoofed listener is not the public host. Ignore it and
-  // fall through to the request origin or a relative Location.
-  if (isInternalRequestHost(origin)) return null
-  return origin
+  if (proto && proto !== "http" && proto !== "https") return null
+
+  const hostname = hostnameFromForwardedHost(host)
+  if (isLoopbackDevHost(hostname)) {
+    // Local dev stays on the scheme the proxy sent. https is honored;
+    // missing or http is not upgraded.
+    if (proto === "https") return `https://${host}`
+    return null
+  }
+
+  if (isInternalRequestHost(`http://${host}`)) return null
+
+  // Public host. An explicit https proto is kept. http, or a missing proto,
+  // is upgraded so the browser does not take a Cloudflare http→https hop.
+  return `https://${host}`
+}
+
+function hostnameFromForwardedHost(host: string): string {
+  if (host.startsWith("[")) {
+    const end = host.indexOf("]")
+    return (end === -1 ? host : host.slice(1, end)).toLowerCase()
+  }
+  const colon = host.lastIndexOf(":")
+  if (colon > 0 && /^\d+$/.test(host.slice(colon + 1))) {
+    return host.slice(0, colon).toLowerCase()
+  }
+  return host.toLowerCase()
+}
+
+function isLoopbackDevHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1"
 }
 
 function firstForwardedToken(value: string | null): string | null {
